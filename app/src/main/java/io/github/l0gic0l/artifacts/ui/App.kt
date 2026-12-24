@@ -5,6 +5,9 @@ import android.net.Uri
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,45 +26,38 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,12 +70,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -88,19 +85,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.l0gic0l.artifacts.data.Artifact
-import io.github.l0gic0l.artifacts.data.InstallerChoice
 import io.github.l0gic0l.artifacts.data.Repo
-import io.github.l0gic0l.artifacts.install.Installer
+import io.github.l0gic0l.artifacts.data.UiPrefs
+import io.github.l0gic0l.artifacts.ui.adaptive.Fold
+import io.github.l0gic0l.artifacts.ui.adaptive.HingeSplit
+import io.github.l0gic0l.artifacts.ui.adaptive.currentFold
+import io.github.l0gic0l.artifacts.ui.adaptive.rememberFold
+import io.github.l0gic0l.artifacts.ui.expressive.Badge
+import io.github.l0gic0l.artifacts.ui.expressive.RollingText
+import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
+import io.github.l0gic0l.artifacts.ui.expressive.TabPages
+import io.github.l0gic0l.artifacts.ui.expressive.arriving
+import io.github.l0gic0l.artifacts.ui.expressive.pressedStackShape
+import io.github.l0gic0l.artifacts.ui.settings.SettingsScreen
+import io.github.l0gic0l.artifacts.ui.theme.AppLook
+import io.github.l0gic0l.artifacts.ui.theme.corner
 import java.io.File
 import java.time.Instant
 
+/** The whole app in the look chosen in Settings. */
 @Composable
-fun App(vm: MainViewModel) {
+fun App(vm: MainViewModel, fold: Fold = rememberFold()) {
     val s by vm.state.collectAsStateWithLifecycle()
-    when {
-        s.loadingSettings -> Surface(Modifier.fillMaxSize()) {}
-        s.token.isBlank() -> TokenScreen(s, vm::saveToken)
-        else -> MainScreen(s, vm)
+    val prefs by vm.look.collectAsStateWithLifecycle()
+    AppLook(prefs, fold) {
+        when {
+            s.loadingSettings -> Surface(Modifier.fillMaxSize()) {}
+            s.token.isBlank() -> TokenScreen(s, vm::saveToken)
+            else -> MainScreen(s, prefs, vm)
+        }
     }
 }
 
@@ -122,16 +135,8 @@ private fun TokenScreen(s: UiState, onSave: (String) -> Unit) {
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(72.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(AppIcons.Key, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
-                Text("Connect GitHub", style = MaterialTheme.typography.headlineMedium)
+                ShapeBadge(AppIcons.Key, Badge.PUFFY, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 80.dp, active = s.validating)
+                Text("Connect GitHub", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
                     "Paste a personal access token. A fine-grained token needs " +
                         "Repository access: All repositories, with Actions: Read and Metadata: Read. " +
@@ -174,42 +179,84 @@ private fun TokenScreen(s: UiState, onSave: (String) -> Unit) {
 // --- Main: list/detail, side by side when unfolded ------------------------------------
 
 @Composable
-private fun MainScreen(s: UiState, vm: MainViewModel) {
+private fun MainScreen(s: UiState, prefs: UiPrefs, vm: MainViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val twoPane = maxWidth >= 600.dp
-        if (twoPane) {
-            // 50/50 keeps content off the Pixel Fold hinge.
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { RepoPane(s, vm, onSettings = { showSettings = true }) }
-                VerticalDivider()
-                Box(Modifier.weight(1f)) {
-                    val repo = s.selected
-                    if (repo == null) EmptyDetail() else ArtifactPane(s, repo, vm, showBack = false)
-                }
-            }
-        } else {
-            val repo = s.selected
-            if (repo == null) {
-                RepoPane(s, vm, onSettings = { showSettings = true })
+    /** The page of Settings that is open, if any. */
+    var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    // The lists keep their place while Settings are open.
+    val places = rememberSaveableStateHolder()
+    TabPages(if (showSettings) 1 else 0) { at ->
+        places.SaveableStateProvider(at) {
+            if (at == 0) {
+                Repositories(s, vm, onSettings = { showSettings = true })
             } else {
-                BackHandler { vm.select(null) }
-                ArtifactPane(s, repo, vm, showBack = true)
+                BackHandler { showSettings = false }
+                SettingsScreen(
+                    prefs = prefs,
+                    change = vm::changeLook,
+                    open = settingsPage,
+                    onOpen = { settingsPage = it },
+                    onAbout = { showAbout = true },
+                    more = listOf(installPage(s, vm), accountPage(s, vm)),
+                    onBack = { showSettings = false },
+                )
             }
         }
     }
-    if (showSettings) SettingsSheet(s, vm) { showSettings = false }
+    if (showAbout) AboutDialog { showAbout = false }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Repositories(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
+    val fold = currentFold()
+    val detail: @Composable () -> Unit = {
+        val repo = s.selected
+        if (repo == null) EmptyDetail() else ArtifactPane(s, repo, vm, showBack = false)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val twoPane = maxWidth >= 600.dp
+        when {
+            twoPane && fold.halfOpen -> HingeSplit(
+                fold.book, fold.hinge,
+                first = { Box(it) { RepoPane(s, vm, onSettings) } },
+                second = { Box(it) { detail() } },
+            )
+            // 50/50 keeps content off the Pixel Fold hinge.
+            twoPane -> Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { RepoPane(s, vm, onSettings) }
+                VerticalDivider()
+                Box(Modifier.weight(1f)) { detail() }
+            }
+            else -> {
+                BackHandler(s.selected != null) { vm.select(null) }
+                // A repository slides in over the list, and out again.
+                val places = rememberSaveableStateHolder()
+                TabPages(if (s.selected == null) 0 else 1) { at ->
+                    // While it slides out nothing is selected any more, so what it last showed stays on show.
+                    val last = remember { arrayOf(s) }
+                    if (s.selected != null) last[0] = s
+                    val repo = last[0].selected
+                    if (at == 1 && repo != null) {
+                        ArtifactPane(last[0], repo, vm, showBack = true)
+                    } else {
+                        places.SaveableStateProvider("list") { RepoPane(s, vm, onSettings) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Repositories") },
+            MediumFlexibleTopAppBar(
+                title = { Text("Repositories", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
@@ -224,7 +271,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
         ) {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
@@ -239,12 +286,12 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = corner(28.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     )
                 }
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(
                             selected = s.hideEmpty,
                             onClick = { vm.setHideEmpty(!s.hideEmpty) },
@@ -265,13 +312,13 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                     if (s.scanning) {
                         LinearProgressIndicator(
                             progress = { s.counts.size.toFloat() / s.repos.size },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         )
                     }
                 }
                 s.reposError?.let { item { ErrorCard(it, vm::loadRepos) } }
-                items(s.visibleRepos, key = { it.id }) { repo ->
-                    RepoCard(repo, s.counts[repo.id], selected = repo.id == s.selected?.id) { vm.select(repo) }
+                itemsIndexed(s.visibleRepos, key = { _, repo -> repo.id }) { i, repo ->
+                    RepoCard(repo, s.counts[repo.id], i, s.visibleRepos.size, selected = repo.id == s.selected?.id, Modifier.animateItem().arriving(i)) { vm.select(repo) }
                 }
                 if (!s.loadingRepos && !s.scanning && s.visibleRepos.isEmpty() && s.reposError == null) {
                     item {
@@ -287,15 +334,27 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
     }
 }
 
+/** A repository in the stack. Its badge changes shape while it is pressed or open. */
 @Composable
-private fun RepoCard(repo: Repo, count: Int?, selected: Boolean, onClick: () -> Unit) {
-    val colors = if (selected) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-    } else {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    }
-    Card(onClick = onClick, colors = colors, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun RepoCard(repo: Repo, count: Int?, index: Int, total: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val container by animateColorAsState(if (selected) scheme.secondaryContainer else scheme.surfaceContainer, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "card")
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = pressedStackShape(index, total, pressed),
+        color = container,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShapeBadge(
+                Icons.Rounded.Folder, Badge.COOKIE,
+                if (selected) scheme.primary else scheme.primaryContainer, if (selected) scheme.onPrimary else scheme.onPrimaryContainer,
+                active = pressed || selected,
+            )
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -321,10 +380,10 @@ private fun RepoCard(repo: Repo, count: Int?, selected: Boolean, onClick: () -> 
             when (count) {
                 null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else -> Surface(
-                    shape = CircleShape,
-                    color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = corner(16.dp),
+                    color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
-                    Text(
+                    RollingText(
                         count.toString(),
                         style = MaterialTheme.typography.labelLarge,
                         color = if (count > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -338,15 +397,15 @@ private fun RepoCard(repo: Repo, count: Int?, selected: Boolean, onClick: () -> 
 
 // --- Artifacts -------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ArtifactPane(s: UiState, repo: Repo, vm: MainViewModel, showBack: Boolean) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text(repo.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            MediumFlexibleTopAppBar(
+                title = { Text(repo.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (showBack) {
                         IconButton(onClick = { vm.select(null) }) {
@@ -372,13 +431,14 @@ private fun ArtifactPane(s: UiState, repo: Repo, vm: MainViewModel, showBack: Bo
                 modifier = Modifier.fillMaxSize(),
             ) {
                 s.artifactsError?.let { item { ErrorCard(it, vm::loadArtifacts) } }
-                items(s.artifacts, key = { it.id }) { artifact ->
+                itemsIndexed(s.artifacts, key = { _, artifact -> artifact.id }) { i, artifact ->
                     ArtifactCard(
                         artifact = artifact,
                         download = s.downloads[artifact.id],
                         onDownload = { vm.download(artifact) },
                         onCancel = { vm.cancelDownload(artifact.id) },
                         onInstall = vm::install,
+                        modifier = Modifier.animateItem().arriving(i),
                     )
                 }
                 if (!s.loadingArtifacts && s.artifacts.isEmpty() && s.artifactsError == null) {
@@ -402,18 +462,16 @@ private fun ArtifactCard(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onInstall: (File) -> Unit,
+    modifier: Modifier,
 ) {
     val context = LocalContext.current
-    ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Icon(
-                        AppIcons.Package, null,
-                        Modifier.padding(8.dp).size(22.dp),
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                }
+                ShapeBadge(
+                    AppIcons.Package, Badge.PUFFY, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer,
+                    size = 44.dp, active = download is DownloadState.Progress,
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -497,7 +555,7 @@ private fun EmptyDetail() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(AppIcons.Package, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.outline)
+            ShapeBadge(AppIcons.Package, Badge.PUFFY, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, size = 88.dp)
             Spacer(Modifier.height(12.dp))
             Text("Pick a repository", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -508,7 +566,7 @@ private fun EmptyDetail() {
 private fun ErrorCard(message: String, onRetry: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        shape = RoundedCornerShape(20.dp),
+        shape = corner(20.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -520,60 +578,16 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
     }
 }
 
-// --- Settings -----------------------------------------------------------------------------
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSheet(s: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val hasAppManager = remember { Installer.isAppManagerInstalled(context) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text(
-                "Signed in as ${s.user ?: "…"}",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                "Install with",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            InstallerChoice.entries.forEach { choice ->
-                val note = when {
-                    choice == InstallerChoice.APP_MANAGER && !hasAppManager -> "Not installed — falls back to Android's picker"
-                    choice == InstallerChoice.SYSTEM -> "Needs “Install unknown apps” allowed for this app"
-                    else -> null
-                }
-                ListItem(
-                    headlineContent = { Text(choice.label) },
-                    supportingContent = if (note != null) {
-                        { Text(note) }
-                    } else null,
-                    leadingContent = { RadioButton(selected = s.installer == choice, onClick = null) },
-                    modifier = Modifier.selectable(
-                        selected = s.installer == choice,
-                        role = Role.RadioButton,
-                        onClick = { vm.setInstaller(choice) },
-                    ),
-                )
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            ListItem(
-                headlineContent = { Text("Clear downloaded files") },
-                leadingContent = { Icon(Icons.Default.Delete, null) },
-                modifier = Modifier.selectable(selected = false, onClick = { vm.clearDownloads(); onDismiss() }),
-            )
-            ListItem(
-                headlineContent = { Text("Sign out") },
-                supportingContent = { Text("Removes the stored token") },
-                leadingContent = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) },
-                modifier = Modifier.selectable(selected = false, onClick = { onDismiss(); vm.signOut() }),
-            )
-        }
-    }
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val links = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("About Artifacts") },
+        text = { Text("Lists your GitHub repositories, shows what their Actions have built, and installs the APKs. Your token stays on this phone.") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = { runCatching { links.openUri("https://github.com/L0GIC0L/Viber") } }) { Text("Source code") } },
+    )
 }
 
 private fun relative(iso: String): String = runCatching {

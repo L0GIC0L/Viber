@@ -24,7 +24,7 @@ install the APK. After that the app can update itself, since it lists this repo 
 
 ## Installing
 
-Settings (gear icon) → *Install with*:
+Settings (gear icon) → *Installing* → *Install with*:
 
 - **App Manager** (default): hands the APK to
   [App Manager](https://github.com/MuntashirAkon/AppManager). Split bundles
@@ -32,6 +32,14 @@ Settings (gear icon) → *Install with*:
 - **System installer**: Android's own installer. Allow *Install unknown apps*
   for Artifacts when Android asks.
 - **Ask every time**: Android's app picker.
+
+## Look
+
+Settings can be searched, and change how the app looks:
+
+- **Look:** light, dark or pure black; colors from the wallpaper (Android 12 and later), or eleven accents and any
+  hue of your own; four palettes, three levels of contrast and four corner sizes.
+- **Motion:** springs that bounce or glide, their speed, and **Reduce motion**.
 
 ## Stable signing of test builds (so they install over each other)
 
@@ -73,4 +81,4 @@ holds the signing key in Base64. Without it, or with another key than the latest
 
 ## Build locally
 
-Needs JDK 17 and the Android SDK (API 36): `./gradlew assembleRelease`.
+Needs JDK 17 and the Android SDK (API 37): `./gradlew assembleRelease`. `./gradlew testDebugUnitTest` runs the unit and screen tests.
