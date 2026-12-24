@@ -14,8 +14,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Raise both for each release. Builds up to 2 (1.0.2) took them from the CI run number.
-        versionCode = 100
-        versionName = "1.1.0"
+        versionCode = 101
+        versionName = "1.2.0"
     }
 
     // CI signs with a key from Actions secrets so every build installs as an update.
