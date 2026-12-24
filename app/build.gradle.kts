@@ -7,9 +7,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// CI run number becomes the versionCode so every build installs as an update.
-val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-
 android {
     namespace = "io.github.l0gic0l.artifacts"
     compileSdk = 36
@@ -18,8 +15,9 @@ android {
         applicationId = "io.github.l0gic0l.artifacts"
         minSdk = 31
         targetSdk = 36
-        versionCode = buildNumber
-        versionName = "1.0.$buildNumber"
+        // Raise both for each release. Builds up to 2 (1.0.2) took them from the CI run number.
+        versionCode = 100
+        versionName = "1.1.0"
     }
 
     // CI signs with a key from Actions secrets so every build installs as an update.

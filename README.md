@@ -57,7 +57,7 @@ Keep `release.jks` somewhere safe and out of git.
 ## Notes
 
 - The token is kept in app-private storage; Android backup is turned off.
-- `versionCode` is the Actions run number, so newer builds always upgrade.
+- `versionCode` and `versionName` are set by hand in `app/build.gradle.kts`; raise both for each release.
 
 ## Build locally
 
