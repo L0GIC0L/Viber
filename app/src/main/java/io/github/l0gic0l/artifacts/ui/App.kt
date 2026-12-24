@@ -321,7 +321,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                 }
                 s.reposError?.let { item { ErrorCard(it, vm::loadRepos) } }
                 if (s.repos.isNotEmpty() && s.query.isBlank()) {
-                    item(key = "updates") { UpdatesCard(s.updates, vm::updateAll, vm::stopUpdating, Modifier.animateItem().padding(bottom = 10.dp)) }
+                    item(key = "updates") { UpdatesCard(s.updates, vm::updateAll, vm::replace, vm::stopUpdating, Modifier.animateItem().padding(bottom = 10.dp)) }
                 }
                 itemsIndexed(s.visibleRepos, key = { _, repo -> repo.id }) { i, repo ->
                     RepoCard(repo, s.counts[repo.id], i, s.visibleRepos.size, selected = repo.id == s.selected?.id, Modifier.animateItem().arriving(i)) { vm.select(repo) }

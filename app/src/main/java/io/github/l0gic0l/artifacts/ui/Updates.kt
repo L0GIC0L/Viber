@@ -12,15 +12,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,16 +52,22 @@ data class Updates(
     /** What kept an app from being updated, by its name. */
     val problems: Map<String, String> = emptyMap(),
 ) {
+    /** What Update all installs. The others wait for a yes to lose their data. */
+    val ready: List<AppUpdate> get() = available.filterNot { it.otherKey }
+    val blocked: List<AppUpdate> get() = available.filter { it.otherKey }
+
     /** [fraction] of the download, or null while Android installs. */
     data class Running(val label: String, val index: Int, val count: Int, val fraction: Float?)
 }
 
 @Composable
-internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (AppUpdate) -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val running = updates.running
-    val count = updates.available.size
-    val pending = running != null || count > 0
+    val count = updates.ready.size
+    val blocked = updates.blocked.size
+    var replacing by remember { mutableStateOf<AppUpdate?>(null) }
+    val pending = running != null || count + blocked > 0
     Surface(shape = corner(24.dp), color = if (pending) scheme.secondaryContainer else scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,6 +83,8 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onCancel: ()
                             running != null -> "Updating ${running.label}"
                             count == 1 -> "1 update"
                             count > 1 -> "$count updates"
+                            blocked == 1 -> "1 app to replace"
+                            blocked > 1 -> "$blocked apps to replace"
                             updates.checking -> "Checking for updates"
                             else -> "Your apps are up to date"
                         },
@@ -78,7 +94,7 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onCancel: ()
                     Text(
                         when {
                             running != null -> "${running.index} of ${running.count} · ${if (running.fraction == null) "installing" else "downloading"}"
-                            count > 0 -> updates.available.joinToString { "${it.label} ${it.to}" }
+                            count + blocked > 0 -> updates.ready.ifEmpty { updates.blocked }.joinToString { "${it.label} ${it.to}" }
                             else -> "Compares installed apps with their latest releases"
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -97,14 +113,46 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onCancel: ()
             updates.problems.forEach { (label, problem) ->
                 Text("$label: $problem", style = MaterialTheme.typography.bodySmall, color = scheme.error)
             }
-            if (running == null && count > 0) {
+            if (running == null && updates.ready.isNotEmpty()) {
                 Button(onClick = onUpdateAll, modifier = Modifier.fillMaxWidth()) {
                     Icon(AppIcons.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Update all")
                 }
             }
+            if (running == null) {
+                updates.blocked.forEach { update ->
+                    val self = update.packageName == LocalContext.current.packageName
+                    Text(
+                        "${update.label} ${update.from} is signed with another key, as test builds are, so it cannot be updated to ${update.to}." +
+                            if (self) " Uninstall it and install the release from its page on GitHub." else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    // This app cannot go on once it is uninstalled.
+                    if (!self) {
+                        OutlinedButton(onClick = { replacing = update }, modifier = Modifier.fillMaxWidth()) { Text("Uninstall and install release") }
+                    }
+                }
+            }
         }
+    }
+    replacing?.let { update ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            icon = { Icon(Icons.Default.Warning, null) },
+            title = { Text("Delete ${update.label}'s data?") },
+            text = {
+                Text(
+                    "Uninstalling ${update.label} ${update.from} deletes everything it has stored on this phone. That cannot be undone. " +
+                        "Then ${update.to} is installed, and later releases update it as usual. Android asks you to confirm both steps.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { replacing = null; onReplace(update) }) { Text("Delete and install", color = scheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { replacing = null }) { Text("Cancel") } },
+        )
     }
 }
 

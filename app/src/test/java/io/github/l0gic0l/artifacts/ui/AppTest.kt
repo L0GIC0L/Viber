@@ -137,6 +137,27 @@ class AppTest {
     }
 
     @Test
+    fun aTestBuildIsReplacedOnlyAfterAWarning() {
+        open()
+        model.show(sampleBlocked)
+        compose.waitForIdle()
+        assertEquals(listOf("Notes"), model.state.value.updates.ready.map { it.label })
+        compose.onNodeWithText("Update all").assertIsDisplayed()
+        compose.onNodeWithText("1 update").assertIsDisplayed()
+        picture("light-blocked")
+        go("Uninstall and install release")
+        compose.onNodeWithText("Delete Weather's data?").assertIsDisplayed()
+        picture("light-replace")
+        go("Cancel")
+        model.show(sampleState.copy(updates = Updates(available = sampleBlocked.updates.blocked)))
+        compose.waitForIdle()
+        compose.onNodeWithText("1 app to replace").assertIsDisplayed()
+        compose.onNodeWithText("Update all").assertDoesNotExist()
+        compose.onNodeWithText("Delete Weather's data?").assertDoesNotExist()
+        assertNull(model.state.value.updates.running)
+    }
+
+    @Test
     fun settingsChangeTheLookAndAreKept() {
         open()
         settings()

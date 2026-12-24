@@ -1,0 +1,1 @@
+Test builds signed with another key are now spotted before anything is downloaded. One button uninstalls such a copy and installs the release, after a warning that the app's data is deleted.

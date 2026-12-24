@@ -3,6 +3,7 @@ package io.github.l0gic0l.artifacts.ui
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import io.github.l0gic0l.artifacts.data.UiPrefs
 import io.github.l0gic0l.artifacts.install.AppUpdate
 import io.github.l0gic0l.artifacts.install.Installer
 import io.github.l0gic0l.artifacts.install.Updater
+import io.github.l0gic0l.artifacts.install.apksFor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -221,7 +223,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private suspend fun updatesIn(api: GitHubApi, repo: Repo): List<AppUpdate> = try {
         val release = api.latestRelease(repo.fullName)
-        release?.assets.orEmpty().filter { it.name.endsWith(".apk", ignoreCase = true) }
+        apksFor(release?.assets.orEmpty(), Build.SUPPORTED_ABIS.toList())
             .mapNotNull { asset -> updater.updateFor(api.apkId(asset), release!!.tag, asset) }
     } catch (e: CancellationException) {
         throw e
@@ -229,12 +231,15 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         emptyList() // No access, or a file that is not an APK.
     }
 
-    fun updateAll() {
+    // This app comes last, because Android closes it to update it.
+    fun updateAll() = update(_state.value.updates.ready.sortedBy { it.packageName == app.packageName })
+
+    /** Uninstalls the copy with another key, and its data, and installs the release. */
+    fun replace(update: AppUpdate) = update(listOf(update))
+
+    private fun update(all: List<AppUpdate>) {
         val api = api ?: return
-        if (_state.value.updates.running != null) return
-        // This app comes last, because Android closes it to update it.
-        val all = _state.value.updates.available.sortedBy { it.packageName == app.packageName }
-        if (all.isEmpty()) return
+        if (_state.value.updates.running != null || all.isEmpty()) return
         updatesJob?.cancel()
         updatesJob = viewModelScope.launch {
             val dir = File(app.cacheDir, "updates")
@@ -243,6 +248,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 all.forEachIndexed { i, update ->
                     val step = Updates.Running(update.label, i + 1, all.size, 0f)
                     setUpdates { it.copy(running = step) }
+                    var uninstalled = false
                     val problem = try {
                         val apk = withContext(Dispatchers.IO) {
                             dir.deleteRecursively()
@@ -257,15 +263,21 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                             }
                         }
                         setUpdates { it.copy(running = step.copy(fraction = null)) }
-                        updater.install(apk, update.packageName) { _confirm.value = it }
+                        // Only now, so that a failed download costs nothing.
+                        val kept = if (update.otherKey) updater.uninstall(update.packageName) { _confirm.value = it } else null
+                        if (update.otherKey && kept == null) {
+                            uninstalled = true
+                            setUpdates { u -> u.copy(available = u.available.map { if (it == update) it.copy(otherKey = false) else it }) }
+                        }
+                        kept ?: updater.install(apk, update.packageName) { _confirm.value = it }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         e.friendly()
                     }
                     setUpdates {
-                        if (problem == null) it.copy(available = it.available - update)
-                        else it.copy(problems = it.problems + (update.label to problem))
+                        if (problem == null) it.copy(available = it.available.filter { a -> a.packageName != update.packageName })
+                        else it.copy(problems = it.problems + (update.label to if (uninstalled) "$problem. The old copy is uninstalled; Update all installs the release." else problem))
                     }
                 }
             } finally {
