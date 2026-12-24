@@ -4,20 +4,23 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.l0gic0l.artifacts.ui.App
-import io.github.l0gic0l.artifacts.ui.MainViewModel
-import io.github.l0gic0l.artifacts.ui.theme.AppTheme
+import io.github.l0gic0l.artifacts.ui.motion.AnimationSpeed
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            AppTheme {
-                val vm: MainViewModel = viewModel()
-                App(vm)
-            }
-        }
+        AnimationSpeed.refresh(this)
+        // The same recomposer setContent would make, except that animations run at the app's own speed.
+        val recomposer = window.decorView.createLifecycleAwareWindowRecomposer(AnimationSpeed, lifecycle)
+        setContent(parent = recomposer) { App(viewModel()) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AnimationSpeed.refresh(this)
     }
 }

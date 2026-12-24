@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.app.Application
+import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,9 +9,13 @@ import io.github.l0gic0l.artifacts.data.Artifact
 import io.github.l0gic0l.artifacts.data.GitHubApi
 import io.github.l0gic0l.artifacts.data.GitHubException
 import io.github.l0gic0l.artifacts.data.InstallerChoice
+import io.github.l0gic0l.artifacts.data.LookStore
 import io.github.l0gic0l.artifacts.data.Repo
 import io.github.l0gic0l.artifacts.data.SettingsStore
+import io.github.l0gic0l.artifacts.data.UiPrefs
 import io.github.l0gic0l.artifacts.install.Installer
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,12 +23,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
 
 sealed interface DownloadState {
     data class Progress(val read: Long, val total: Long) : DownloadState
@@ -62,6 +66,14 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val _state = MutableStateFlow(UiState())
     val state = _state.asStateFlow()
+
+    private val lookStore = LookStore(app.getSharedPreferences("look", Context.MODE_PRIVATE))
+    private val _look = MutableStateFlow(lookStore.load())
+
+    /** The look and motion chosen in Settings. */
+    val look = _look.asStateFlow()
+
+    fun changeLook(change: UiPrefs.() -> UiPrefs) = lookStore.save(_look.updateAndGet { it.change() })
 
     private var api: GitHubApi? = null
     private var reposJob: Job? = null
