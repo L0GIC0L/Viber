@@ -4,14 +4,15 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
-/** Which app an APK holds, and its versionCode. */
-data class ApkId(val packageName: String, val versionCode: Long)
+/** Which app an APK holds, its versionCode, and the SHA-256 of the certificate it is signed with, if that can be read. */
+data class ApkId(val packageName: String, val versionCode: Long, val certificate: String? = null)
 
 /**
- * Reads the [ApkId] of an APK of [size] bytes from its manifest alone. [read] fetches the bytes from one position up to
+ * Reads the [ApkId] of an APK of [size] bytes from its manifest and signature alone. [read] fetches the bytes from one position up to
  * another, so an APK of 100 MB on a server costs a few hundred KB.
  */
 suspend fun readApkId(size: Long, read: suspend (from: Long, until: Long) -> ByteArray): ApkId {
@@ -41,11 +42,55 @@ suspend fun readApkId(size: Long, read: suspend (from: Long, until: Long) -> Byt
             val bytes = read(data, data + packed)
             val stored = directory.ushort(at + 10) == 0
             return parseManifest(if (stored) bytes else InflaterInputStream(ByteArrayInputStream(bytes), Inflater(true)).readBytes())
+                .copy(certificate = readCertificate(directoryStart, read))
         }
         at += 46 + nameLength + directory.ushort(at + 30) + directory.ushort(at + 32)
     }
     throw IOException("No manifest in the APK")
 }
+
+/** The signature lies just before the zip's directory, in a block that ends with its size and a mark. */
+private suspend fun readCertificate(directoryStart: Long, read: suspend (from: Long, until: Long) -> ByteArray): String? {
+    if (directoryStart < 32) return null
+    val foot = read(directoryStart - 24, directoryStart)
+    if (String(foot, 8, 16) != "APK Sig Block 42") return null
+    val size = foot.littleEndian().getLong(0)
+    if (size !in 24..MAX_SIGNATURE || size > directoryStart) return null
+    // Any part that is cut short counts as no certificate.
+    return runCatching { parseCertificate(read(directoryStart - size, directoryStart - 24)) }.getOrNull()
+}
+
+/** The first signer's certificate from the pairs of a signing block: each has a length, an id and a value. */
+private fun parseCertificate(pairs: ByteArray): String? {
+    val b = pairs.littleEndian()
+    val found = mutableMapOf<Int, ByteBuffer>()
+    while (b.remaining() >= 12) {
+        val length = b.getLong().toInt()
+        val pair = b.part(length)
+        found[pair.getInt()] = pair
+    }
+    // Android prefers the newer scheme. Both begin alike: signers, signer, signed data, then digests and certificates.
+    val signers = (found[SCHEME_3] ?: found[SCHEME_2] ?: return null).part()
+    val signed = signers.part().part()
+    signed.part()
+    val certificate = signed.part().part()
+    val bytes = ByteArray(certificate.remaining()).also { certificate.get(it) }
+    return sha256(bytes)
+}
+
+internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+/** The next [length] bytes, by default as many as the number before them says. */
+private fun ByteBuffer.part(length: Int = getInt()): ByteBuffer {
+    val part = slice().littleEndian()
+    part.limit(length)
+    position(position() + length)
+    return part
+}
+
+private const val SCHEME_2 = 0x7109871a
+private const val SCHEME_3 = 0xf05368c0.toInt()
+private const val MAX_SIGNATURE = 1024 * 1024L
 
 private const val TAIL = 64 * 1024L
 

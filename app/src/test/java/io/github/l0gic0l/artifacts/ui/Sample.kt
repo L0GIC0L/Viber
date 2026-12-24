@@ -38,11 +38,14 @@ val sampleOpen = sampleState.copy(
     ),
 )
 
-private fun update(name: String, from: String, to: String) =
-    AppUpdate("com.example.$name", name, from, to, ReleaseAsset(1, "$name.apk", 12_000_000, "https://example.invalid/$name"))
+private fun update(name: String, from: String, to: String, otherKey: Boolean = false) =
+    AppUpdate("com.example.$name", name, from, to, ReleaseAsset(1, "$name.apk", 12_000_000, "https://example.invalid/$name"), otherKey)
 
 /** Two installed apps have a newer release. */
 val sampleUpdates = sampleState.copy(updates = Updates(available = listOf(update("Notes", "1.0", "1.1"), update("Weather", "2.3", "2.4"))))
+
+/** One of them is signed with another key. */
+val sampleBlocked = sampleState.copy(updates = Updates(available = listOf(update("Notes", "1.0", "1.1"), update("Weather", "2.3", "2.4", otherKey = true))))
 
 /** Shows [state] without asking GitHub. */
 @Suppress("UNCHECKED_CAST")
