@@ -2,6 +2,7 @@ package io.github.l0gic0l.artifacts.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,12 +14,16 @@ import io.github.l0gic0l.artifacts.data.LookStore
 import io.github.l0gic0l.artifacts.data.Repo
 import io.github.l0gic0l.artifacts.data.SettingsStore
 import io.github.l0gic0l.artifacts.data.UiPrefs
+import io.github.l0gic0l.artifacts.install.AppUpdate
 import io.github.l0gic0l.artifacts.install.Installer
+import io.github.l0gic0l.artifacts.install.Updater
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +58,7 @@ data class UiState(
     val loadingArtifacts: Boolean = false,
     val artifactsError: String? = null,
     val downloads: Map<Long, DownloadState> = emptyMap(),
+    val updates: Updates = Updates(),
 ) {
     val visibleRepos: List<Repo>
         get() = repos.filter { r ->
@@ -78,6 +84,12 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private var api: GitHubApi? = null
     private var reposJob: Job? = null
     private var artifactsJob: Job? = null
+    private var updatesJob: Job? = null
+    private val updater = Updater(app)
+    private val _confirm = MutableStateFlow<Intent?>(null)
+
+    /** Android's question about an update that waits to be shown. */
+    val confirm = _confirm.asStateFlow()
     private val downloadJobs = mutableMapOf<Long, Job>()
     private val cacheRoot get() = File(app.cacheDir, "artifacts")
 
@@ -119,6 +131,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     fun signOut() {
         reposJob?.cancel()
         artifactsJob?.cancel()
+        updatesJob?.cancel()
+        _confirm.value = null
         downloadJobs.values.forEach { it.cancel() }
         downloadJobs.clear()
         api = null
@@ -160,6 +174,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 val repos = api.repos()
                 _state.update { it.copy(repos = repos, counts = emptyMap(), loadingRepos = false) }
+                checkUpdates(repos)
 
                 // Count artifacts per repo so empty repos can be hidden.
                 val gate = Semaphore(8)
@@ -186,6 +201,90 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    // --- Updates -----------------------------------------------------------------
+
+    /** Looks for installed apps whose repo has a newer release. */
+    private fun checkUpdates(repos: List<Repo>) {
+        val api = api ?: return
+        if (_state.value.updates.running != null) return
+        updatesJob?.cancel()
+        updatesJob = viewModelScope.launch {
+            setUpdates { it.copy(checking = true) }
+            val gate = Semaphore(8)
+            val found = coroutineScope {
+                repos.map { repo -> async { gate.withPermit { updatesIn(api, repo) } } }.awaitAll()
+            }.flatten().groupBy { it.packageName }.map { it.value.first() }.sortedBy { it.label.lowercase() }
+            setUpdates { it.copy(checking = false, available = found, problems = emptyMap()) }
+        }
+    }
+
+    private suspend fun updatesIn(api: GitHubApi, repo: Repo): List<AppUpdate> = try {
+        val release = api.latestRelease(repo.fullName)
+        release?.assets.orEmpty().filter { it.name.endsWith(".apk", ignoreCase = true) }
+            .mapNotNull { asset -> updater.updateFor(api.apkId(asset), release!!.tag, asset) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList() // No access, or a file that is not an APK.
+    }
+
+    fun updateAll() {
+        val api = api ?: return
+        if (_state.value.updates.running != null) return
+        // This app comes last, because Android closes it to update it.
+        val all = _state.value.updates.available.sortedBy { it.packageName == app.packageName }
+        if (all.isEmpty()) return
+        updatesJob?.cancel()
+        updatesJob = viewModelScope.launch {
+            val dir = File(app.cacheDir, "updates")
+            setUpdates { it.copy(checking = false, problems = emptyMap()) }
+            try {
+                all.forEachIndexed { i, update ->
+                    val step = Updates.Running(update.label, i + 1, all.size, 0f)
+                    setUpdates { it.copy(running = step) }
+                    val problem = try {
+                        val apk = withContext(Dispatchers.IO) {
+                            dir.deleteRecursively()
+                            dir.mkdirs()
+                            File(dir, "${update.asset.id}.apk")
+                        }
+                        var lastReported = 0L
+                        api.download(update.asset.url, apk, GitHubApi.FILE) { read, _ ->
+                            if (read - lastReported >= 256 * 1024) {
+                                lastReported = read
+                                setUpdates { it.copy(running = step.copy(fraction = read.toFloat() / update.asset.size)) }
+                            }
+                        }
+                        setUpdates { it.copy(running = step.copy(fraction = null)) }
+                        updater.install(apk, update.packageName) { _confirm.value = it }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.friendly()
+                    }
+                    setUpdates {
+                        if (problem == null) it.copy(available = it.available - update)
+                        else it.copy(problems = it.problems + (update.label to problem))
+                    }
+                }
+            } finally {
+                _confirm.value = null
+                setUpdates { it.copy(running = null) }
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    fun stopUpdating() {
+        updatesJob?.cancel()
+    }
+
+    fun confirmShown() {
+        _confirm.value = null
+    }
+
+    private fun setUpdates(change: (Updates) -> Updates) = _state.update { it.copy(updates = change(it.updates)) }
 
     fun select(repo: Repo?) {
         artifactsJob?.cancel()

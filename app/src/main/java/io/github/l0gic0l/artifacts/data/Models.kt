@@ -45,3 +45,18 @@ data class WorkflowRun(
     @SerialName("head_branch") val headBranch: String? = null,
     @SerialName("head_sha") val headSha: String? = null,
 )
+
+@Serializable
+data class Release(
+    @SerialName("tag_name") val tag: String,
+    val assets: List<ReleaseAsset> = emptyList(),
+)
+
+@Serializable
+data class ReleaseAsset(
+    val id: Long,
+    val name: String,
+    val size: Long,
+    /** Answers with the file itself when asked for application/octet-stream. */
+    val url: String,
+)

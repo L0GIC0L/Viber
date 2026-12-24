@@ -2,8 +2,10 @@ package io.github.l0gic0l.artifacts.ui
 
 import io.github.l0gic0l.artifacts.data.Artifact
 import io.github.l0gic0l.artifacts.data.Owner
+import io.github.l0gic0l.artifacts.data.ReleaseAsset
 import io.github.l0gic0l.artifacts.data.Repo
 import io.github.l0gic0l.artifacts.data.WorkflowRun
+import io.github.l0gic0l.artifacts.install.AppUpdate
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.time.Instant
@@ -35,6 +37,12 @@ val sampleOpen = sampleState.copy(
         14L to DownloadState.Failed("No APK found in this artifact"),
     ),
 )
+
+private fun update(name: String, from: String, to: String) =
+    AppUpdate("com.example.$name", name, from, to, ReleaseAsset(1, "$name.apk", 12_000_000, "https://example.invalid/$name"))
+
+/** Two installed apps have a newer release. */
+val sampleUpdates = sampleState.copy(updates = Updates(available = listOf(update("Notes", "1.0", "1.1"), update("Weather", "2.3", "2.4"))))
 
 /** Shows [state] without asking GitHub. */
 @Suppress("UNCHECKED_CAST")

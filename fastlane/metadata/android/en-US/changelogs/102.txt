@@ -1,0 +1,1 @@
+Update all: the list now shows which of your installed apps have a newer release, and one button downloads and installs them all.
