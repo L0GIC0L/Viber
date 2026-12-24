@@ -7,7 +7,9 @@ foldable such as the Pixel Fold is open.
 
 ## Get the app
 
-Every push builds the app in GitHub Actions. Open the latest **Build APK** run
+Download `artifacts-(version).apk` from the [latest release](../../releases/latest).
+
+Every push also makes a test build in GitHub Actions. Open the latest **Build APK** run
 under the Actions tab, download the `artifacts-app` artifact, unzip it and
 install the APK. After that the app can update itself, since it lists this repo too.
 
@@ -31,7 +33,9 @@ Settings (gear icon) → *Install with*:
   for Artifacts when Android asks.
 - **Ask every time**: Android's app picker.
 
-## Stable signing (so updates install over the old app)
+## Stable signing of test builds (so they install over each other)
+
+Releases do not use these secrets, only `RELEASE_KEY` (see [Releasing](#releasing)).
 
 Without these secrets each CI build is signed with a throwaway key, and Android
 refuses to install a new build over an old one. One-time setup on a computer
@@ -53,6 +57,14 @@ Then in the repo: *Settings → Secrets and variables → Actions → New reposi
 | `SIGNING_KEY_PASSWORD` | the key password (same as above unless you set another) |
 
 Keep `release.jks` somewhere safe and out of git.
+
+## Releasing
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts` and write what is new to
+`fastlane/metadata/android/en-US/changelogs/(versionCode).txt`. Once that is merged into `main`, the workflow Release
+tests, builds, signs and publishes it. Changes that leave the version alone release nothing. The secret `RELEASE_KEY`
+holds the signing key in Base64. Without it, or with another key than the latest release has, nothing is published.
+
 
 ## Notes
 

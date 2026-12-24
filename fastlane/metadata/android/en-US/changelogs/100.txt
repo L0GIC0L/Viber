@@ -1,0 +1,1 @@
+The first release: browse the Actions artifacts of your GitHub repositories and install the APKs inside them.
