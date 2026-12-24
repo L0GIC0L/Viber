@@ -114,6 +114,29 @@ class AppTest {
     }
 
     @Test
+    fun updatesAreOfferedFollowedAndExplained() {
+        open()
+        compose.onNodeWithText("Your apps are up to date").assertIsDisplayed()
+        compose.onNodeWithText("Update all").assertDoesNotExist()
+        model.show(sampleUpdates)
+        compose.waitForIdle()
+        compose.onNodeWithText("2 updates").assertIsDisplayed()
+        compose.onNodeWithText("Notes 1.1, Weather 2.4").assertIsDisplayed()
+        compose.onNodeWithText("Update all").assertIsDisplayed()
+        picture("light-updates")
+        val updates = sampleUpdates.updates
+        model.show(sampleState.copy(updates = updates.copy(running = Updates.Running("Weather", 2, 2, 0.4f))))
+        compose.waitForIdle()
+        compose.onNodeWithText("2 of 2 · downloading").assertIsDisplayed()
+        compose.onNodeWithText("Update all").assertDoesNotExist()
+        picture("light-updating")
+        model.show(sampleState.copy(updates = updates.copy(available = updates.available.take(1), problems = mapOf("Notes" to "Not confirmed"))))
+        compose.waitForIdle()
+        compose.onNodeWithText("Notes: Not confirmed").assertIsDisplayed()
+        compose.onNodeWithText("Update all").assertIsDisplayed()
+    }
+
+    @Test
     fun settingsChangeTheLookAndAreKept() {
         open()
         settings()

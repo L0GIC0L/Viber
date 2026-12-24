@@ -33,6 +33,17 @@ Settings (gear icon) → *Installing* → *Install with*:
   for Artifacts when Android asks.
 - **Ask every time**: Android's app picker.
 
+## Updating every app at once
+
+The card above the repositories compares the apps on the phone with the latest GitHub release of each repository.
+**Update all** downloads the newer ones and installs them one after another. This always goes through Android's own
+installer, whatever *Install with* says. Android asks once for each app, and later updates of it can go through
+without a question.
+
+- Only releases count, not Actions artifacts, since those are usually signed with another key.
+- A copy with another signature, such as a test build, has to be uninstalled once first. The card says so.
+- For private repositories a fine-grained token also needs *Contents: Read*.
+
 ## Look
 
 Settings can be searched, and change how the app looks:

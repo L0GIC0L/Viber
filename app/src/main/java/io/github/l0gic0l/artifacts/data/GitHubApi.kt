@@ -14,10 +14,10 @@ class GitHubException(val code: Int, message: String) : IOException(message)
 
 class GitHubApi(private val token: String) {
 
-    private fun request(url: String) = Request.Builder()
+    private fun request(url: String, accept: String = "application/vnd.github+json") = Request.Builder()
         .url(url)
         .header("Authorization", "Bearer $token")
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28")
         .build()
 
@@ -51,13 +51,34 @@ class GitHubApi(private val token: String) {
             get("$API/repos/$fullName/actions/artifacts?per_page=$perPage")
         }
 
+    /** The latest full release, or null if the repo has none. */
+    suspend fun latestRelease(fullName: String): Release? = withContext(Dispatchers.IO) {
+        try {
+            get<Release>("$API/repos/$fullName/releases/latest")
+        } catch (e: GitHubException) {
+            if (e.code == 404) null else throw e
+        }
+    }
+
+    /** Which app a released APK holds, without downloading all of it. */
+    suspend fun apkId(asset: ReleaseAsset): ApkId = withContext(Dispatchers.IO) {
+        readApkId(asset.size) { from, until ->
+            val part = request(asset.url, FILE).newBuilder().header("Range", "bytes=$from-${until - 1}").build()
+            client.newCall(part).execute().use { response ->
+                // 200 would be the whole file.
+                if (response.code != 206) throw GitHubException(response.code, "No part of ${asset.name}")
+                response.body?.bytes() ?: throw IOException("Empty response")
+            }
+        }
+    }
+
     /**
-     * Downloads an artifact zip. GitHub answers with a redirect to blob storage;
+     * Downloads an artifact zip, or a release's file with [accept] set to [FILE]. GitHub answers with a redirect to blob storage;
      * OkHttp drops the Authorization header when the host changes, as required.
      */
-    suspend fun download(url: String, dest: File, onProgress: (read: Long, total: Long) -> Unit) =
+    suspend fun download(url: String, dest: File, accept: String = "application/vnd.github+json", onProgress: (read: Long, total: Long) -> Unit) =
         withContext(Dispatchers.IO) {
-            client.newCall(request(url)).execute().use { response ->
+            client.newCall(request(url, accept)).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw GitHubException(response.code, response.body?.string().orEmpty().take(200))
                 }
@@ -82,6 +103,7 @@ class GitHubApi(private val token: String) {
 
     companion object {
         private const val API = "https://api.github.com"
+        const val FILE = "application/octet-stream"
         val json = Json { ignoreUnknownKeys = true }
         val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
